@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`context-analyzer-tool export`** (#13) — export `events`, `tasks`, `snapshots`, or `anomalies` as CSV or JSON, with optional `--days` filter and `--output` file path.
+
 ## 0.3.1 (2026-04-08)
 
 ### Bug Fixes

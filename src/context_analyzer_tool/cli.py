@@ -6,9 +6,10 @@ import json
 import logging
 import os
 import shutil
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import typer
 from rich.console import Console
@@ -1103,3 +1104,80 @@ def prune(
             await db.close()
 
     asyncio.run(_run())
+
+
+ExportFormat = Literal["csv", "json"]
+ExportTable = Literal["events", "tasks", "snapshots", "anomalies"]
+
+
+@app.command()
+def export(
+    table: ExportTable = typer.Option(..., "--table", help="Table to export"),
+    fmt: ExportFormat = typer.Option(
+        "csv",
+        "--format",
+        "-f",
+        help="Output format",
+    ),
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Output file path (default: stdout)",
+    ),
+    days: int | None = typer.Option(
+        None,
+        "--days",
+        help="Limit export to rows from the last N days",
+    ),
+) -> None:
+    """Export collected data as CSV or JSON for backup or external analysis."""
+    import asyncio
+
+    from context_analyzer_tool.config import get_db_path
+    from context_analyzer_tool.db.export import (
+        EXPORT_TABLES,
+        fetch_export_rows,
+        format_rows_as_csv,
+        format_rows_as_json,
+        get_table_column_names,
+    )
+    from context_analyzer_tool.db.schema import open_db
+
+    cfg = load_config()
+    db_path = get_db_path(cfg)
+    if not Path(db_path).exists():
+        console.print("[dim]No database found. Nothing to export.[/dim]")
+        raise typer.Exit(1)
+
+    async def _run() -> tuple[list[dict[str, Any]], list[str]]:
+        db = await open_db(db_path)
+        try:
+            rows = await fetch_export_rows(db, table, days=days)
+            db_table, _ = EXPORT_TABLES[table]
+            columns = await get_table_column_names(db, db_table)
+            return rows, columns
+        finally:
+            await db.close()
+
+    try:
+        rows, columns = asyncio.run(_run())
+    except ValueError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(1) from None
+
+    if fmt == "csv":
+        content = format_rows_as_csv(rows, fieldnames=columns)
+    else:
+        content = format_rows_as_json(rows, pretty=output is not None)
+
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(content, encoding="utf-8")
+        console.print(
+            f"[green]Exported {len(rows)} row(s)[/green] from "
+            f"[bold]{table}[/bold] to {output}"
+        )
+        return
+
+    sys.stdout.write(content)

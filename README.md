@@ -78,6 +78,7 @@ context-analyzer-tool context-cost    Show context cost breakdown
 context-analyzer-tool health          Collector health check
 context-analyzer-tool rtk-status      Show RTK integration status and savings
 context-analyzer-tool prune           Clean up old data
+context-analyzer-tool export          Export data as CSV or JSON
 context-analyzer-tool clear           Clear all stored data and start fresh
 ```
 
