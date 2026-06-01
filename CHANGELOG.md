@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`context-analyzer-tool config show`** (#4) — display effective configuration (TOML file path, merged values, optional highlight for non-default overrides). Supports `--format table|toml` and `--config`.
+
 ## 0.3.1 (2026-04-08)
 
 ### Bug Fixes

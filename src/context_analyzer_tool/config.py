@@ -245,6 +245,46 @@ refresh_rate = 2.0
 # ---------------------------------------------------------------------------
 
 
+def load_default_config() -> CATConfig:
+    """Return built-in defaults without ``CAT_*`` environment overrides."""
+    saved: dict[str, str | None] = {}
+    for key in list(os.environ):
+        if key.startswith(_ENV_PREFIX):
+            saved[key] = os.environ.pop(key)
+    try:
+        return CATConfig()
+    finally:
+        for key, value in saved.items():
+            if value is not None:
+                os.environ[key] = value
+
+
+def config_to_toml(cfg: CATConfig) -> str:
+    """Serialize *cfg* to a TOML-like string for display."""
+    lines: list[str] = []
+    for section_name, section in cfg.model_dump().items():
+        lines.append(f"[{section_name}]")
+        for key, value in section.items():
+            if isinstance(value, bool):
+                rendered = "true" if value else "false"
+            elif isinstance(value, str):
+                rendered = f'"{value}"'
+            elif isinstance(value, list):
+                if not value:
+                    rendered = "[]"
+                else:
+                    parts = [
+                        f'"{item}"' if isinstance(item, str) else str(item)
+                        for item in value
+                    ]
+                    rendered = f"[{', '.join(parts)}]"
+            else:
+                rendered = str(value)
+            lines.append(f"{key} = {rendered}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def load_config(config_path: Path | None = None) -> CATConfig:
     """Load config from a TOML file.
 

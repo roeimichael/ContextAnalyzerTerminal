@@ -76,6 +76,7 @@ context-analyzer-tool status          View active sessions and recent tasks
 context-analyzer-tool anomalies       List recent anomalies with root causes
 context-analyzer-tool context-cost    Show context cost breakdown
 context-analyzer-tool health          Collector health check
+context-analyzer-tool config show     Display effective configuration (TOML + env)
 context-analyzer-tool rtk-status      Show RTK integration status and savings
 context-analyzer-tool prune           Clean up old data
 context-analyzer-tool clear           Clear all stored data and start fresh

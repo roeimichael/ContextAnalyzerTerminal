@@ -16,9 +16,12 @@ from rich.panel import Panel
 from rich.table import Table
 
 from context_analyzer_tool.config import (
+    CATConfig,
+    config_to_toml,
     get_config_dir,
     get_config_path,
     load_config,
+    load_default_config,
     write_default_config,
 )
 
@@ -257,6 +260,116 @@ def _truncate_session_id(session_id: str, length: int = 8) -> str:
 # ---------------------------------------------------------------------------
 # Commands
 # ---------------------------------------------------------------------------
+
+
+def _format_config_value(value: object) -> str:
+    """Format a config field value for CLI display."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        if not value:
+            return "[]"
+        return ", ".join(str(item) for item in value)
+    return str(value)
+
+
+def _iter_config_fields(cfg: CATConfig) -> list[tuple[str, str, object]]:
+    """Yield (section, field, value) tuples for every config field."""
+    rows: list[tuple[str, str, object]] = []
+    for section_name in (
+        "collector",
+        "anomaly",
+        "classifier",
+        "notifications",
+        "hooks",
+        "server",
+        "retention",
+        "dashboard",
+    ):
+        section = getattr(cfg, section_name)
+        for field_name in type(section).model_fields:
+            rows.append((section_name, field_name, getattr(section, field_name)))
+    return rows
+
+
+config_app = typer.Typer(
+    help="Inspect effective configuration (TOML file + CAT_* env overrides)",
+)
+
+
+@config_app.command("show")
+def config_show(
+    config_path: Path | None = typer.Option(
+        None, "--config", help="Config file path (default: ~/.context-analyzer-tool/config.toml)"
+    ),
+    output_format: str = typer.Option(
+        "table",
+        "--format",
+        "-f",
+        help="Output format: table or toml",
+    ),
+    highlight: bool = typer.Option(
+        True,
+        "--highlight/--no-highlight",
+        help="Highlight values that differ from built-in defaults",
+    ),
+) -> None:
+    """Show the effective configuration after merging TOML and env overrides."""
+    path = (config_path if config_path is not None else get_config_path()).expanduser()
+    try:
+        cfg = load_config(config_path)
+    except ValueError as exc:
+        console.print(f"[red]Configuration error:[/red] {exc}")
+        raise typer.Exit(1) from None
+
+    defaults = load_default_config()
+    default_lookup = {
+        (section, field): value
+        for section, field, value in _iter_config_fields(defaults)
+    }
+
+    exists = path.exists()
+    source_note = (
+        "[green]found[/green]" if exists else "[yellow]missing (using defaults)[/yellow]"
+    )
+    console.print(f"Config file: [bold]{path}[/bold] ({source_note})")
+    console.print(f"Config dir:  [bold]{get_config_dir()}[/bold]")
+    console.print()
+
+    if output_format == "toml":
+        console.print(config_to_toml(cfg), markup=False, end="")
+        return
+    if output_format != "table":
+        console.print(f"[red]Unknown format:[/red] {output_format!r} (use table or toml)")
+        raise typer.Exit(2)
+
+    table = Table(show_header=True, header_style="bold cyan", expand=True)
+    table.add_column("Section")
+    table.add_column("Key")
+    table.add_column("Value")
+    if highlight:
+        table.add_column("Note")
+
+    for section, field, value in _iter_config_fields(cfg):
+        default_value = default_lookup[(section, field)]
+        value_str = _format_config_value(value)
+        if highlight and value != default_value:
+            value_str = f"[yellow]{value_str}[/yellow]"
+            note = "[yellow]override[/yellow]"
+        elif highlight:
+            note = "[dim]default[/dim]"
+        else:
+            note = ""
+
+        if highlight:
+            table.add_row(section, field, value_str, note)
+        else:
+            table.add_row(section, field, value_str)
+
+    console.print(Panel(table, title="Effective Configuration", border_style="blue"))
+
+
+app.add_typer(config_app, name="config")
 
 
 @app.command()
