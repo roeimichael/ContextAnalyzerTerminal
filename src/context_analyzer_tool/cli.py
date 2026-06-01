@@ -827,6 +827,71 @@ def anomalies(
 
 
 @app.command()
+def top_tools(
+    port: int | None = typer.Option(None, help="Collector port (default: from config)"),
+    limit: int = typer.Option(10, help="Number of tool types to show"),
+    session_id: str | None = typer.Option(None, "--session", help="Filter by session"),
+) -> None:
+    """Show which tool types consume the most tokens overall."""
+    import httpx
+
+    url = _collector_base_url(port)
+    params: dict[str, str | int] = {"limit": limit}
+    if session_id is not None:
+        params["session_id"] = session_id
+
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            resp = client.get(f"{url}/api/tool-summary", params=params)
+            resp.raise_for_status()
+            data = resp.json()
+    except httpx.ConnectError:
+        console.print(
+            "[red]Cannot connect to collector.[/red] "
+            "Is it running? Start with: [bold]context-analyzer-tool serve[/bold]"
+        )
+        raise typer.Exit(1) from None
+    except httpx.HTTPError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(1) from None
+
+    tools: list[dict[str, Any]] = data.get("tools", [])
+    total_tokens: int = int(data.get("total_tokens", 0))
+
+    if not tools:
+        console.print(
+            Panel("[dim]No tool usage with token estimates yet[/dim]", title="Top Tools")
+        )
+        return
+
+    table = Table(show_header=True, header_style="bold cyan", expand=True)
+    table.add_column("Rank", justify="right")
+    table.add_column("Tool")
+    table.add_column("Calls", justify="right")
+    table.add_column("Total Tokens", justify="right")
+    table.add_column("Avg / Call", justify="right")
+    table.add_column("Share", justify="right")
+
+    for rank, tool in enumerate(tools, start=1):
+        tool_total = int(tool.get("total_tokens", 0))
+        share = (tool_total / total_tokens * 100) if total_tokens else 0.0
+        table.add_row(
+            str(rank),
+            str(tool.get("task_type", "")),
+            f"{int(tool.get('call_count', 0)):,}",
+            f"{tool_total:,}",
+            f"{float(tool.get('avg_tokens', 0)):,.0f}",
+            f"{share:.1f}%",
+        )
+
+    title = "Top Tools by Token Usage"
+    if session_id:
+        title += f" (session {session_id[:8]}...)"
+    subtitle = f"{total_tokens:,} tokens across {len(tools)} tool type(s)"
+    console.print(Panel(table, title=f"{title}\n[dim]{subtitle}[/dim]", border_style="blue"))
+
+
+@app.command()
 def dashboard(
     port: int | None = typer.Option(None, help="Collector port (default: from config)"),
     refresh: float = typer.Option(2.0, help="Refresh interval in seconds"),

@@ -260,3 +260,43 @@ async def get_null_delta_tasks(
     )
     rows = await cursor.fetchall()
     return [dict(row) for row in rows]
+
+
+async def get_tool_type_summary(
+    db: aiosqlite.Connection,
+    session_id: str | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Aggregate token usage by task_type (tool name).
+
+    Only rows with a non-null ``estimated_tokens`` value are included,
+    matching the metric used by the task cost timeline.
+    """
+    clauses = ["estimated_tokens IS NOT NULL"]
+    params: list[str | int] = []
+
+    if session_id is not None:
+        clauses.append("session_id = ?")
+        params.append(session_id)
+
+    where = "WHERE " + " AND ".join(clauses)
+    limit_clause = ""
+    if limit is not None:
+        limit_clause = " LIMIT ?"
+        params.append(limit)
+
+    query = f"""
+        SELECT
+            task_type,
+            COUNT(*) AS call_count,
+            SUM(estimated_tokens) AS total_tokens,
+            AVG(estimated_tokens) AS avg_tokens
+          FROM tasks
+         {where}
+         GROUP BY task_type
+         ORDER BY total_tokens DESC
+         {limit_clause}
+    """
+    cursor = await db.execute(query, params)
+    rows = await cursor.fetchall()
+    return [dict(row) for row in rows]

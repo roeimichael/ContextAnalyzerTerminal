@@ -289,3 +289,15 @@ class AnomalyResponse(BaseModel):
 class AnomaliesListResponse(BaseModel):
     anomalies: list[AnomalyResponse]
     total_count: int
+
+
+class ToolSummaryRow(BaseModel):
+    task_type: str
+    call_count: int
+    total_tokens: int
+    avg_tokens: float
+
+
+class ToolSummaryResponse(BaseModel):
+    tools: list[ToolSummaryRow]
+    total_tokens: int

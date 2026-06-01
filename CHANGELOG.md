@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`context-analyzer-tool top-tools`** (#7) — ranked table of token usage by tool type (calls, total, average, share %). Backed by `/api/tool-summary`.
+
 ## 0.3.1 (2026-04-08)
 
 ### Bug Fixes

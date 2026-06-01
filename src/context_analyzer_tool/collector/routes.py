@@ -25,6 +25,8 @@ from context_analyzer_tool.collector.models import (
     StatuslineSnapshotRequest,
     StatusResponse,
     TaskResponse,
+    ToolSummaryResponse,
+    ToolSummaryRow,
 )
 from context_analyzer_tool.db import anomalies as db_anomalies
 from context_analyzer_tool.db import baselines as db_baselines
@@ -633,6 +635,29 @@ async def get_anomalies(
         for r in rows
     ]
     return AnomaliesListResponse(anomalies=anomalies, total_count=total)
+
+
+@api_router.get("/tool-summary", response_model=ToolSummaryResponse)
+async def get_tool_summary(
+    limit: int = 20,
+    session_id: str | None = None,
+    db: aiosqlite.Connection = Depends(get_db),
+) -> ToolSummaryResponse:
+    """Return aggregated token usage ranked by tool type."""
+    rows = await db_tasks.get_tool_type_summary(
+        db, session_id=session_id, limit=limit if limit > 0 else None
+    )
+    tools = [
+        ToolSummaryRow(
+            task_type=r["task_type"],
+            call_count=int(r["call_count"]),
+            total_tokens=int(r["total_tokens"]),
+            avg_tokens=float(r["avg_tokens"]),
+        )
+        for r in rows
+    ]
+    total_tokens = sum(tool.total_tokens for tool in tools)
+    return ToolSummaryResponse(tools=tools, total_tokens=total_tokens)
 
 
 @api_router.get("/rtk-status")

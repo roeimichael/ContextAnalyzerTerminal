@@ -74,6 +74,7 @@ context-analyzer-tool serve           Start the collector server
 context-analyzer-tool dashboard       Launch the live TUI dashboard
 context-analyzer-tool status          View active sessions and recent tasks
 context-analyzer-tool anomalies       List recent anomalies with root causes
+context-analyzer-tool top-tools       Rank tool types by total token usage
 context-analyzer-tool context-cost    Show context cost breakdown
 context-analyzer-tool health          Collector health check
 context-analyzer-tool rtk-status      Show RTK integration status and savings
