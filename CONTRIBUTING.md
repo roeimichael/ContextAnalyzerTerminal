@@ -47,8 +47,11 @@ cd ContextAnalyzerTerminal
 uv sync --all-extras
 
 # Verify everything works
-uv run pytest tests/ -v
-uv run ruff check src tests
+make check
+# or using uv directly:
+# uv run pytest tests/ -v
+# uv run ruff check src tests
+# uv run pyright
 ```
 
 ### Project Structure
@@ -68,29 +71,47 @@ tests/                 # Pytest suite
 
 ## Development Workflow
 
+A `Makefile` is provided with common developer tasks:
+
+```bash
+make check        # Run all checks: lint, typecheck, test
+make lint         # Run ruff linter
+make typecheck    # Run pyright type checker
+make test         # Run pytest test suite
+make format       # Format code with ruff
+make serve        # Start the collector server
+make dashboard    # Open the TUI dashboard
+```
+
 ### Running Tests
 
 ```bash
-uv run pytest tests/ -v          # Full suite
+make test                        # Full test suite
 uv run pytest tests/test_db.py   # Single module
 ```
 
-### Linting & Type Checking
+### Linting & Formatting
 
 ```bash
-uv run ruff check src tests      # Linter
+make lint                        # Linter
 uv run ruff check --fix src      # Auto-fix
-uv run pyright                   # Type checker (strict mode)
+make format                      # Formatter
+```
+
+### Type Checking
+
+```bash
+make typecheck                   # Type checker (strict mode)
 ```
 
 ### Running Locally
 
 ```bash
 # Start the collector server
-uv run context-analyzer-tool serve
+make serve
 
 # In another terminal, view the dashboard
-uv run context-analyzer-tool dashboard
+make dashboard
 
 # Check health
 uv run context-analyzer-tool health
