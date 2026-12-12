@@ -181,7 +181,6 @@ def format_generic_payload(
 
 
 _MAX_ATTEMPTS = 3
-_MAX_RETRY_DELAY = 30
 
 
 def _retry_after(response: httpx.Response) -> float:
@@ -208,7 +207,7 @@ async def send_webhook(
     """POST a JSON notification with a bounded retry for transient failures.
 
     A 2xx response succeeds. Timeouts, 429 and 5xx responses are retryable.
-    A rate-limit delay beyond the inline retry budget ends delivery for this alert.
+    A valid Retry-After on a rate limit can delay the next attempt.
     Other delivery errors return False. Cancellation propagates.
     """
     try:
@@ -238,12 +237,6 @@ async def send_webhook(
                     return False
 
                 delay = max(2 ** (attempt - 1), retry_after)
-                if delay > _MAX_RETRY_DELAY:
-                    logger.warning(
-                        "Webhook delivery stopped: Retry-After exceeds %ds", _MAX_RETRY_DELAY
-                    )
-                    return False
-
                 logger.warning(
                     "Webhook attempt %d/%d failed (%s), retrying in %gs",
                     attempt,

@@ -225,7 +225,13 @@ class TestWebhook:
         ([httpx.Response(429, headers={"Retry-After": "malformed"}), httpx.Response(200)],
          [1], True),
         ([httpx.Response(400, text="fixture-response")], [], False),
-        ([httpx.Response(429, headers={"Retry-After": "120"})], [], False),
+        ([httpx.Response(429, headers={"Retry-After": "120"}), httpx.Response(204)],
+         [120], True),
+        (
+            [httpx.Response(429, headers={"Retry-After": "120"}) for _ in range(3)],
+            [120, 120],
+            False,
+        ),
     ],
 )
 async def test_webhook_retry_policy(
@@ -258,7 +264,7 @@ async def test_webhook_retry_after_http_date() -> None:
     client = AsyncMock(spec=httpx.AsyncClient)
     client.__aenter__.return_value = client
     client.post.side_effect = [
-        httpx.Response(429, headers={"Retry-After": "Tue, 01 Jan 2030 00:00:12 GMT"}),
+        httpx.Response(429, headers={"Retry-After": "Tue, 01 Jan 2030 00:02:00 GMT"}),
         httpx.Response(204),
     ]
     with (
@@ -269,14 +275,14 @@ async def test_webhook_retry_after_http_date() -> None:
         clock.UTC = UTC
         clock.datetime.now.return_value = datetime(2030, 1, 1, tzinfo=UTC)
         assert await send_webhook("https://example.invalid/fixture-endpoint", {})
-    sleep.assert_awaited_once_with(12.0)
+    sleep.assert_awaited_once_with(120.0)
 
 
 @pytest.mark.asyncio
 async def test_webhook_cancelled_in_backoff_propagates() -> None:
     client = AsyncMock(spec=httpx.AsyncClient)
     client.__aenter__.return_value = client
-    client.post.return_value = httpx.Response(503)
+    client.post.return_value = httpx.Response(429, headers={"Retry-After": "120"})
     with (
         patch("context_analyzer_tool.notify.webhook.httpx.AsyncClient", return_value=client),
         patch(
@@ -284,11 +290,12 @@ async def test_webhook_cancelled_in_backoff_propagates() -> None:
             new_callable=AsyncMock,
             side_effect=CancelledError,
             create=True,
-        ),
+        ) as sleep,
         pytest.raises(CancelledError),
     ):
         await send_webhook("https://example.invalid/fixture-endpoint", {})
     assert client.post.await_count == 1
+    sleep.assert_awaited_once_with(120)
 
 
 # ---------------------------------------------------------------------------

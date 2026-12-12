@@ -114,10 +114,10 @@ CAT_CLASSIFIER_ENABLED=false
 ```
 
 Webhook delivery uses up to three total attempts for timeouts, HTTP 429 or server errors. The
-default waits before retrying are one second and two seconds. If a rate-limit response asks for
-a longer wait, the app honors it up to 30 seconds per retry. If the server asks for more time
-than that, the current delivery ends without retrying early. Retries happen in memory. A timeout
-can occur after a receiver accepts the alert, so a retry can produce a duplicate notification.
+default waits before retrying are one second and two seconds. A valid rate-limit Retry-After can
+extend either wait. Retries happen in memory, and cancelling the delivery stops any pending retry.
+A timeout can occur after a receiver accepts the alert, so a retry can produce a duplicate
+notification.
 
 ## How It Works
 
