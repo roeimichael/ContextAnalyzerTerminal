@@ -1,15 +1,17 @@
 """Webhook notification module for context-analyzer-tool (Phase 3).
 
 Sends anomaly alerts to external services (Slack, Discord, custom
-webhooks) via HTTP POST.  All public functions are exception-safe and
-will never raise; errors are logged as warnings.
+webhooks) via HTTP POST. Delivery errors are logged as warnings and
+async cancellation propagates.
 """
 
 from __future__ import annotations
 
 import datetime
 import logging
-from typing import Any
+from asyncio import sleep
+from email.utils import parsedate_to_datetime
+from typing import Any, cast
 
 import httpx
 
@@ -178,56 +180,83 @@ def format_generic_payload(
 # ---------------------------------------------------------------------------
 
 
+_MAX_ATTEMPTS = 3
+_MAX_RETRY_DELAY = 30
+
+
+def _retry_after(response: httpx.Response) -> float:
+    value = response.headers.get("Retry-After")
+    if not value:
+        return 0
+    try:
+        return int(value)
+    except ValueError:
+        try:
+            deadline = cast(datetime.datetime, parsedate_to_datetime(value))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+        if deadline.tzinfo is None:
+            deadline = deadline.replace(tzinfo=datetime.UTC)
+        return (deadline - datetime.datetime.now(datetime.UTC)).total_seconds()
+
+
 async def send_webhook(
     url: str,
     payload: dict[str, Any],
     timeout: float = 5.0,
 ) -> bool:
-    """POST *payload* as JSON to *url*.
+    """POST a JSON notification with a bounded retry for transient failures.
 
-    Returns ``True`` on a 2xx response, ``False`` on any error.
-    Never raises.
-
-    Parameters
-    ----------
-    url:
-        The webhook endpoint URL.
-    payload:
-        The JSON-serialisable dict to send.
-    timeout:
-        HTTP timeout in seconds.
-
-    Returns
-    -------
-    bool
-        ``True`` if the server responded with a 2xx status code.
+    A 2xx response succeeds. Timeouts, 429 and 5xx responses are retryable.
+    A rate-limit delay beyond the inline retry budget ends delivery for this alert.
+    Other delivery errors return False. Cancellation propagates.
     """
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(url, json=payload)
-        if response.is_success:
-            logger.debug(
-                "Webhook delivered to %s (status %d)",
-                url,
-                response.status_code,
-            )
-            return True
-        logger.warning(
-            "Webhook to %s returned status %d: %s",
-            url,
-            response.status_code,
-            response.text[:200],
-        )
-        return False
-    except httpx.TimeoutException:
-        logger.warning("Webhook to %s timed out after %.1fs", url, timeout)
-        return False
-    except httpx.HTTPError as exc:
-        logger.warning("Webhook HTTP error for %s: %s", url, exc)
-        return False
+            for attempt in range(1, _MAX_ATTEMPTS + 1):
+                retry_after = 0.0
+                try:
+                    response = await client.post(url, json=payload)
+                except httpx.TimeoutException:
+                    reason = "request timed out"
+                else:
+                    status = response.status_code
+                    if response.is_success:
+                        logger.debug("Webhook delivered (status %d)", status)
+                        return True
+                    reason = f"HTTP {status}"
+                    if status == 429:
+                        retry_after = _retry_after(response)
+                    elif not 500 <= status < 600:
+                        logger.warning("Webhook delivery failed (%s)", reason)
+                        return False
+
+                if attempt == _MAX_ATTEMPTS:
+                    logger.warning(
+                        "Webhook delivery failed after %d attempts (%s)", attempt, reason
+                    )
+                    return False
+
+                delay = max(2 ** (attempt - 1), retry_after)
+                if delay > _MAX_RETRY_DELAY:
+                    logger.warning(
+                        "Webhook delivery stopped: Retry-After exceeds %ds", _MAX_RETRY_DELAY
+                    )
+                    return False
+
+                logger.warning(
+                    "Webhook attempt %d/%d failed (%s), retrying in %gs",
+                    attempt,
+                    _MAX_ATTEMPTS,
+                    reason,
+                    delay,
+                )
+                await sleep(delay)
+    except httpx.HTTPError:
+        logger.warning("Webhook delivery failed because of an HTTP client error")
     except Exception:
-        logger.exception("Unexpected error sending webhook to %s", url)
-        return False
+        logger.warning("Unexpected error sending webhook")
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -298,5 +327,5 @@ async def notify_webhook(
             )
         return await send_webhook(url, payload)
     except Exception:
-        logger.exception("Unexpected error in notify_webhook for %s", url)
+        logger.warning("Unexpected error preparing webhook notification")
         return False
