@@ -113,6 +113,12 @@ CAT_ANOMALY_Z_SCORE_THRESHOLD=3.0
 CAT_CLASSIFIER_ENABLED=false
 ```
 
+Webhook delivery uses up to three total attempts for timeouts, HTTP 429 or server errors. The
+default waits before retrying are one second and two seconds. A valid rate-limit Retry-After can
+extend either wait. Retries happen in memory, and cancelling the delivery stops any pending retry.
+A timeout can occur after a receiver accepts the alert, so a retry can produce a duplicate
+notification.
+
 ## How It Works
 
 Claude Code hooks don't include token counts. CAT correlates two data streams:

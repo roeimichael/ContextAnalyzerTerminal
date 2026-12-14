@@ -6,6 +6,8 @@ statusline formatting, and the dispatcher orchestrator.
 
 from __future__ import annotations
 
+from asyncio import CancelledError
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -210,6 +212,90 @@ class TestWebhook:
             result = await send_webhook("https://example.com/hook", {"test": True})
 
         assert result is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("attempts", "delays", "success"),
+    [
+        ([httpx.Response(429, headers={"Retry-After": "7"}), httpx.Response(204)], [7], True),
+        ([httpx.ReadTimeout("fixture-timeout"), httpx.Response(503), httpx.Response(200)],
+         [1, 2], True),
+        ([httpx.Response(500), httpx.Response(503), httpx.Response(504)], [1, 2], False),
+        ([httpx.Response(429, headers={"Retry-After": "malformed"}), httpx.Response(200)],
+         [1], True),
+        ([httpx.Response(400, text="fixture-response")], [], False),
+        ([httpx.Response(429, headers={"Retry-After": "120"}), httpx.Response(204)],
+         [120], True),
+        (
+            [httpx.Response(429, headers={"Retry-After": "120"}) for _ in range(3)],
+            [120, 120],
+            False,
+        ),
+    ],
+)
+async def test_webhook_retry_policy(
+    attempts: list[httpx.Response | Exception],
+    delays: list[int],
+    success: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    url = "https://example.invalid/fixture-endpoint"
+    payload = {"example": "fixture-payload"}
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.__aenter__.return_value = client
+    client.post.side_effect = attempts
+    with (
+        patch("context_analyzer_tool.notify.webhook.httpx.AsyncClient", return_value=client),
+        patch("context_analyzer_tool.notify.webhook.sleep", new_callable=AsyncMock, create=True)
+        as sleep,
+    ):
+        assert await send_webhook(url, payload) is success
+    assert client.post.await_count == len(attempts)
+    assert [call.args[0] for call in sleep.await_args_list] == delays
+    assert caplog.text.count("retrying in") == len(delays)
+    for i in range(1, len(delays) + 1):
+        assert f"attempt {i}/3" in caplog.text
+    assert "fixture-" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_webhook_retry_after_http_date() -> None:
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.__aenter__.return_value = client
+    client.post.side_effect = [
+        httpx.Response(429, headers={"Retry-After": "Tue, 01 Jan 2030 00:02:00 GMT"}),
+        httpx.Response(204),
+    ]
+    with (
+        patch("context_analyzer_tool.notify.webhook.httpx.AsyncClient", return_value=client),
+        patch("context_analyzer_tool.notify.webhook.datetime") as clock,
+        patch("context_analyzer_tool.notify.webhook.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        clock.UTC = UTC
+        clock.datetime.now.return_value = datetime(2030, 1, 1, tzinfo=UTC)
+        assert await send_webhook("https://example.invalid/fixture-endpoint", {})
+    sleep.assert_awaited_once_with(120.0)
+
+
+@pytest.mark.asyncio
+async def test_webhook_cancelled_in_backoff_propagates() -> None:
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.__aenter__.return_value = client
+    client.post.return_value = httpx.Response(429, headers={"Retry-After": "120"})
+    with (
+        patch("context_analyzer_tool.notify.webhook.httpx.AsyncClient", return_value=client),
+        patch(
+            "context_analyzer_tool.notify.webhook.sleep",
+            new_callable=AsyncMock,
+            side_effect=CancelledError,
+            create=True,
+        ) as sleep,
+        pytest.raises(CancelledError),
+    ):
+        await send_webhook("https://example.invalid/fixture-endpoint", {})
+    assert client.post.await_count == 1
+    sleep.assert_awaited_once_with(120)
 
 
 # ---------------------------------------------------------------------------
